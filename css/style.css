@@ -871,6 +871,7 @@ body > .parallax-bg {
 
 .hero-section {
     min-height: 100vh;
+    padding-top: 4.5rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -900,7 +901,7 @@ body > .parallax-bg {
     display: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1100px) {
     .nav-greeting {
         position: absolute;
         left: 50%;
@@ -2439,11 +2440,7 @@ body > .parallax-bg {
    RESPONSIVE DESIGN
    ======================================== */
 
-@media (max-width: 768px) {
-    body {
-        background-attachment: scroll;
-    }
-
+@media (max-width: 1100px) {
     .navbar {
         padding: 0.5rem 1.2rem;
     }
@@ -2528,6 +2525,13 @@ body > .parallax-bg {
     .nav-dropdown-menu li a:hover {
         background: transparent;
         color: var(--color-braun);
+    }
+
+}
+
+@media (max-width: 768px) {
+    body {
+        background-attachment: scroll;
     }
 
     .nav-logo-img {
