@@ -1071,16 +1071,26 @@ function initHamburgerMenu() {
     const navLinks = document.querySelector('.nav-links');
     if (!hamburger || !navLinks) return;
 
+    const setMenuOpen = (open) => {
+        hamburger.classList.toggle('active', open);
+        navLinks.classList.toggle('open', open);
+        hamburger.setAttribute('aria-expanded', String(open));
+    };
+    hamburger.setAttribute('aria-expanded', 'false');
+
     hamburger.addEventListener('click', (e) => {
         e.stopPropagation();
-        hamburger.classList.toggle('active');
-        navLinks.classList.toggle('open');
+        setMenuOpen(!navLinks.classList.contains('open'));
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && navLinks.classList.contains('open')) setMenuOpen(false);
     });
 
     // Dropdown-Toggle auf Mobile (Pfeil neben "Details", der Link selbst navigiert)
     document.querySelectorAll('.nav-dropdown-toggle').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            if (window.innerWidth > 768) return;
+            if (window.innerWidth > 1100) return;
             e.preventDefault();
             e.stopPropagation();
             btn.parentElement.classList.toggle('open');
@@ -1090,17 +1100,15 @@ function initHamburgerMenu() {
     // Menü schließen bei Link-Klick
     navLinks.querySelectorAll('a').forEach(link => {
         link.addEventListener('click', () => {
-            if (window.innerWidth > 768) return;
-            hamburger.classList.remove('active');
-            navLinks.classList.remove('open');
+            if (window.innerWidth > 1100) return;
+            setMenuOpen(false);
         });
     });
 
     // Menü schließen bei Klick außerhalb
     document.addEventListener('click', (e) => {
         if (!navLinks.contains(e.target) && !hamburger.contains(e.target)) {
-            hamburger.classList.remove('active');
-            navLinks.classList.remove('open');
+            setMenuOpen(false);
         }
     });
 }
@@ -1132,6 +1140,7 @@ function lookupGuest(code) {
         if (data.found) {
             try { sessionStorage.setItem(key, JSON.stringify({ ts: Date.now(), data })); } catch (e) { /* ignorieren */ }
         }
+        if (data.rateLimited) delete guestLookups[code];
         return data;
     });
     guestLookups[code] = request;
@@ -1141,8 +1150,13 @@ function lookupGuest(code) {
 
 // Wird ausschließlich nach erfolgreicher Code-Prüfung im Startseiten-Login aufgerufen.
 function logSuccessfulLogin(code) {
-    const url = GOOGLE_SHEETS_URL + '?action=loginLog&code=' + encodeURIComponent(code);
-    return fetch(url, { cache: 'no-store', keepalive: true }).then(response => {
+    return fetch(GOOGLE_SHEETS_URL, {
+        method: 'POST',
+        cache: 'no-store',
+        keepalive: true,
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ type: 'loginLog', code })
+    }).then(response => {
         if (!response.ok) throw new Error('HTTP ' + response.status);
         return response.json();
     }).then(result => {
@@ -1310,6 +1324,10 @@ function initGuestCode() {
         if (loadingEl) loadingEl.hidden = false;
         try {
             const guest = await lookupGuest(code);
+            if (guest.rateLimited) {
+                errorEl.textContent = 'Gerade gab es zu viele Versuche. Bitte warte einen Moment und probier es dann erneut.';
+                return;
+            }
             if (!guest.found) {
                 errorEl.textContent = 'Diesen Code kennen wir nicht. Bitte prüfe ihn noch einmal.';
                 return;
@@ -1347,7 +1365,7 @@ function requireGuestOnSubpage() {
     const code = getCookie(GUEST_COOKIE);
     if (!code) return toStart();
     lookupGuest(code)
-        .then(guest => { if (guest && guest.found === false) toStart(); })
+        .then(guest => { if (guest && guest.found === false && !guest.rateLimited) toStart(); })
         .catch(err => console.warn('Gäste-Prüfung:', err));
 }
 
@@ -1485,13 +1503,22 @@ function initKarussel() {
     next.addEventListener('click', () => track.scrollBy({ left: step(), behavior: 'smooth' }));
 }
 
+function isAppleTouchDevice() {
+    return /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+// Safari auf iPhone, iPad und Mac (ohne Chrome/Edge/Android, die ebenfalls "Safari" im User-Agent haben)
+function isSafariBrowser() {
+    const ua = navigator.userAgent;
+    return isAppleTouchDevice() || (/Safari/i.test(ua) && !/Chrome|Chromium|Android|Edg/i.test(ua));
+}
+
 function initIOSStoryNotice() {
     const dialog = document.getElementById('ios-story-notice');
     if (!dialog) return;
 
-    const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (!isAppleMobile) return;
+    if (!isAppleTouchDevice()) return;
 
     const closeButton = document.getElementById('ios-story-notice-close');
     closeButton?.addEventListener('click', () => dialog.close());
@@ -1511,7 +1538,7 @@ function initStoryReveal() {
     if (!source.length || !timeline || !pin || !stage || !beatsWrap) return;
     initIOSStoryNotice();
     const mobileStory = window.matchMedia('(max-width: 600px)').matches;
-    const iosStory = mobileStory && window.CSS && window.CSS.supports('(-webkit-touch-callout: none)');
+    const iosStory = isSafariBrowser();
     if (iosStory) document.documentElement.classList.add('ios-story');
 
     // Jeder Schritt zeigt ein Bild; gibt es mehr Bilder als Textabschnitte, laufen Bilder ohne neuen Text durch

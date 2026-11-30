@@ -15,9 +15,32 @@ var LOGIN_LOG_SHEET_NAME = 'Login-Protokoll';
 // Tab mit den Musikwünschen (wird automatisch angelegt). Spalten: Zeitstempel | Vorname | Nachname | Songtitel | Interpret | Anmerkung
 var SONG_SHEET_NAME = 'Musikwünsche';
 
+// Begrenzt Eingaben, damit niemand beliebig lange Texte in das Sheet schreiben kann
+function clip(value, max) {
+  return String(value || '').slice(0, max);
+}
+
+// Schutz gegen das Durchprobieren von Gäste-Codes: viele Fehlversuche im kurzen Zeitraum sperren die Abfrage kurz
+var LOOKUP_MISS_LIMIT = 200;
+var LOOKUP_MISS_WINDOW_SECONDS = 600;
+
+function lookupBlocked() {
+  var misses = Number(CacheService.getScriptCache().get('lookupMisses') || 0);
+  return misses >= LOOKUP_MISS_LIMIT;
+}
+
+function countLookupMiss() {
+  var cache = CacheService.getScriptCache();
+  var misses = Number(cache.get('lookupMisses') || 0) + 1;
+  cache.put('lookupMisses', String(misses), LOOKUP_MISS_WINDOW_SECONDS);
+}
+
 function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
+    if (data.type === 'loginLog') {
+      return recordSuccessfulLogin(String(data.code || '').trim());
+    }
     if (data.type === 'song') {
       return saveSongWish(data);
     }
@@ -29,17 +52,17 @@ function doPost(e) {
     //           Übernachtungs-Wünsche, Frühstück Sonntag, Ernährungswünsche, Nachricht
     sheet.appendRow([
       new Date(),
-      data.name || '',
-      data.email || '',
-      data.guests || '',
-      data.guest_names || '',
-      data.overnight || '',
-      data.overnight_friday || '',
-      data.overnight_saturday || '',
-      data.overnight_prefs || '',
-      data.breakfast || '',
-      data.dietary || '',
-      data.message || ''
+      clip(data.name, 200),
+      clip(data.email, 200),
+      clip(data.guests, 20),
+      clip(data.guest_names, 500),
+      clip(data.overnight, 100),
+      clip(data.overnight_friday, 100),
+      clip(data.overnight_saturday, 100),
+      clip(data.overnight_prefs, 500),
+      clip(data.breakfast, 100),
+      clip(data.dietary, 500),
+      clip(data.message, 2000)
     ]);
 
     return jsonOutput({ success: true });
@@ -57,9 +80,6 @@ function doGet(e) {
   }
   if (params.action === 'contacts') {
     return contactsFor(code);
-  }
-  if (params.action === 'loginLog') {
-    return recordSuccessfulLogin(code);
   }
   return jsonOutput({ status: 'ok' });
 }
@@ -80,8 +100,12 @@ function findGuestRow(code) {
 }
 
 function lookupGuest(code) {
+  if (lookupBlocked()) {
+    return jsonOutput({ found: false, rateLimited: true });
+  }
   var row = findGuestRow(code);
   if (!row) {
+    countLookupMiss();
     return jsonOutput({ found: false });
   }
   return jsonOutput({
@@ -155,18 +179,18 @@ function saveSongWish(data) {
   if (!guest) {
     return jsonOutput({ success: false, error: 'Ungültiger Code' });
   }
-  var list = (data.songs && data.songs.length) ? data.songs : [{ title: data.title, artist: data.artist, note: data.note }];
+  var list = (data.songs && data.songs.length) ? data.songs.slice(0, 20) : [{ title: data.title, artist: data.artist, note: data.note }];
   var rows = [];
   for (var i = 0; i < list.length; i++) {
-    var title = String(list[i].title || '').trim();
+    var title = clip(String(list[i].title || '').trim(), 200);
     if (!title) continue;
     rows.push([
       new Date(),
       String(guest[1] || '').trim(),
       String(guest[2] || '').trim(),
       title,
-      String(list[i].artist || '').trim(),
-      String(list[i].note || '').trim()
+      clip(String(list[i].artist || '').trim(), 200),
+      clip(String(list[i].note || '').trim(), 500)
     ]);
   }
   if (!rows.length) {
