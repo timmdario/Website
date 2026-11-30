@@ -2635,7 +2635,7 @@ body > .parallax-bg {
 
 @media (max-width: 480px) {
     .hero-section {
-        padding: 1rem;
+        padding: 4.5rem 1rem 1rem;
     }
 
     .details-section,
